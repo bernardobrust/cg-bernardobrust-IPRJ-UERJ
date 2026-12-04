@@ -72,7 +72,7 @@ void printDevice(vk::PhysicalDevice device, std::size_t index) {
 
 int main() {
     try {
-        vk::ApplicationInfo app("gpu-specs", 1, "cg", 1, VK_API_VERSION_1_0);
+        vk::ApplicationInfo app("hello-specs", 1, "cg", 1, VK_API_VERSION_1_0);
         auto instance = vk::createInstance(vk::InstanceCreateInfo({}, &app));
         const auto devices = instance.enumeratePhysicalDevices();
         if (devices.empty()) {
@@ -93,7 +93,7 @@ int main() {
                      "memory type (e.g. DDR3), or reliable clock/bandwidth data.\n";
         instance.destroy();
     } catch (const std::exception& error) {
-        std::cerr << "gpu-specs: " << error.what() << '\n';
+        std::cerr << "hello-specs: " << error.what() << '\n';
         return 1;
     }
 }
