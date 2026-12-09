@@ -15,8 +15,8 @@
 // A deliberately small, single-frame-in-flight Vulkan renderer. The geometry
 // uses line-list geometry for the B outline and triangle outline.
 // Polygon fill mode is not used (and fillModeNonSolid is not required).
-struct Vertex { float x, y, r, g, b, a, edge0, edge1, edge2; };
-static_assert(sizeof(Vertex) == 9 * sizeof(float));
+struct Vertex { float x, y, r, g, b, a; };
+static_assert(sizeof(Vertex) == 6 * sizeof(float));
 
 static std::vector<char> readFile(const char* path) {
     std::ifstream f(path, std::ios::binary | std::ios::ate);
@@ -114,10 +114,9 @@ int main() try {
     vk::VertexInputBindingDescription binding(0, sizeof(Vertex), vk::VertexInputRate::eVertex);
     vk::VertexInputAttributeDescription attrs[] = {
         {0, 0, vk::Format::eR32G32Sfloat, offsetof(Vertex, x)},
-        {1, 0, vk::Format::eR32G32B32A32Sfloat, offsetof(Vertex, r)},
-        {2, 0, vk::Format::eR32G32B32Sfloat, offsetof(Vertex, edge0)}
+        {1, 0, vk::Format::eR32G32B32A32Sfloat, offsetof(Vertex, r)}
     };
-    vk::PipelineVertexInputStateCreateInfo vi({}, 1, &binding, 3, attrs);
+    vk::PipelineVertexInputStateCreateInfo vi({}, 1, &binding, 2, attrs);
     vk::PipelineInputAssemblyStateCreateInfo ia({}, vk::PrimitiveTopology::eLineList);
     vk::Viewport viewport(0, 0, float(extent.width), float(extent.height), 0, 1);
     vk::Rect2D scissor({0, 0}, extent);
@@ -135,21 +134,11 @@ int main() try {
     vk::PipelineLayout layout = device.createPipelineLayout(vk::PipelineLayoutCreateInfo{});
     vk::GraphicsPipelineCreateInfo pci({}, 2, stages, &vi, &ia, nullptr, &vp, &rs, &ms, nullptr, &bs, nullptr, layout, pass);
     vk::Pipeline linePipeline = device.createGraphicsPipeline({}, pci).value;
-    vk::PipelineInputAssemblyStateCreateInfo triangleIa({}, vk::PrimitiveTopology::eTriangleList);
-    vk::PipelineColorBlendAttachmentState triangleBlend(true,
-        vk::BlendFactor::eSrcAlpha, vk::BlendFactor::eOneMinusSrcAlpha, vk::BlendOp::eAdd,
-        vk::BlendFactor::eOne, vk::BlendFactor::eZero, vk::BlendOp::eAdd,
-        vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
-        vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA);
-    vk::PipelineColorBlendStateCreateInfo triangleBs({}, false, vk::LogicOp::eCopy, 1, &triangleBlend);
-    pci.pInputAssemblyState = &triangleIa;
-    pci.pColorBlendState = &triangleBs;
-    vk::Pipeline trianglePipeline = device.createGraphicsPipeline({}, pci).value;
 
     // Host-visible coherent memory is convenient for this tiny static mesh:
     // CPU writes become visible to the GPU without an explicit cache flush.
     // The B is only a sequence of centerline outline strokes: it has no width
-    // mesh, faces, or internal diagonals. Shift every letter vertex +0.25 NDC.
+    // mesh, faces, or internal diagonals. Shift every letter vertex +0.15 NDC.
     const std::array<std::array<float, 4>, 9> strokes = {{
         {{-.72f,-.55f,-.72f,.55f}}, {{-.72f,.55f,-.48f,.55f}},
         {{-.48f,.55f,-.32f,.40f}}, {{-.32f,.40f,-.32f,.08f}},
@@ -158,22 +147,21 @@ int main() try {
         {{-.48f,-.55f,-.72f,-.55f}}
     }};
     std::vector<Vertex> vertices;
-    vertices.reserve(9 * 2 + 3);
+    vertices.reserve(9 * 2 + 6);
     auto addEdge = [&](const Vertex& a, const Vertex& b) {
         vertices.push_back(a); vertices.push_back(b);
     };
     for (const auto& s : strokes) {
-        addEdge({s[0]+.25f,s[1],1,.85f,.1f,1,0,0,0},
-                {s[2]+.25f,s[3],1,.85f,.1f,1,0,0,0});
+        addEdge({s[0]+.15f,s[1],1,.85f,.1f,1}, {s[2]+.15f,s[3],1,.85f,.1f,1});
     }
     const uint32_t letterVertexCount = static_cast<uint32_t>(vertices.size());
-    // Corner colors are interpolated by rasterization across the filled face.
-    // Alpha 0.90 means 90% triangle opacity. Barycentric coordinates (one-hot
-    // at each corner) let the fragment shader identify edges and shade a soft,
-    // narrow dark border without requiring wide-line GPU features.
-    vertices.push_back({-.55f,-.35f,1.0f,.12f,.12f,.90f,1,0,0});
-    vertices.push_back({ .42f,-.35f,.12f,1.0f,.22f,.90f,0,1,0});
-    vertices.push_back({-.05f, .53f,.12f,.28f,1.0f,.90f,0,0,1});
+    // Emit the three triangle sides as independent line pairs. Different
+    // endpoint colors make each edge blend smoothly through the RGB palette.
+    // Alpha 0.68 leaves 32% of the B and background visible through the lines.
+    const Vertex red{-.55f,-.35f,1.0f,.12f,.12f,.68f};
+    const Vertex green{.42f,-.35f,.12f,1.0f,.22f,.68f};
+    const Vertex blue{-.05f,.53f,.12f,.28f,1.0f,.68f};
+    addEdge(red, green); addEdge(green, blue); addEdge(blue, red);
     vk::BufferCreateInfo bci({}, vertices.size() * sizeof(Vertex), vk::BufferUsageFlagBits::eVertexBuffer, vk::SharingMode::eExclusive);
     vk::Buffer vbuf = device.createBuffer(bci);
     auto req = device.getBufferMemoryRequirements(vbuf); auto mp = physical.getMemoryProperties();
@@ -206,8 +194,7 @@ int main() try {
         vk::DeviceSize offset = 0; cmd.bindVertexBuffers(0, vbuf, offset);
         cmd.bindPipeline(vk::PipelineBindPoint::eGraphics, linePipeline);
         cmd.draw(letterVertexCount, 1, 0, 0); // Outline-only B, first and behind.
-        cmd.bindPipeline(vk::PipelineBindPoint::eGraphics, trianglePipeline);
-        cmd.draw(3, 1, letterVertexCount, 0); // Filled gradient, 95% opaque.
+        cmd.draw(6, 1, letterVertexCount, 0); // Three translucent colored outline edges.
         cmd.endRenderPass(); cmd.end();
         vk::PipelineStageFlags waitStage = vk::PipelineStageFlagBits::eColorAttachmentOutput;
         queue.submit(vk::SubmitInfo(acquired, waitStage, cmd, rendered), fence);
@@ -217,7 +204,7 @@ int main() try {
     device.waitIdle();
     device.destroyFence(fence); device.destroySemaphore(acquired); device.destroySemaphore(rendered);
     device.destroyBuffer(vbuf); device.freeMemory(memory);
-    device.destroyPipeline(linePipeline); device.destroyPipeline(trianglePipeline); device.destroyPipelineLayout(layout);
+    device.destroyPipeline(linePipeline); device.destroyPipelineLayout(layout);
     device.destroyShaderModule(vert); device.destroyShaderModule(frag);
     for (auto f : framebuffers) device.destroyFramebuffer(f);
     device.destroyRenderPass(pass); for (auto v : views) device.destroyImageView(v);
