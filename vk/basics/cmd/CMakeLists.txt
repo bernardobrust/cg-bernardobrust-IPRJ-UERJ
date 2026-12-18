@@ -55,6 +55,12 @@ target_link_libraries(hello-occlusion Vulkan::Vulkan SDL2::SDL2)
 target_compile_definitions(hello-occlusion PRIVATE
   OCCLUSION_VERT_SPV="${OCCLUSION_VERT_SPV}" TRIANGLE_FRAG_SPV="${TRIANGLE_FRAG_SPV}")
 
+add_executable(hello-npr hello-npr.cpp)
+add_dependencies(hello-npr hello-occlusion-shader hello-triangle-shaders)
+target_link_libraries(hello-npr Vulkan::Vulkan SDL2::SDL2)
+target_compile_definitions(hello-npr PRIVATE OCCLUSION_GRAPHIC
+  OCCLUSION_VERT_SPV="${OCCLUSION_VERT_SPV}" TRIANGLE_FRAG_SPV="${TRIANGLE_FRAG_SPV}")
+
 add_executable(hello-occlusion-graphic hello-occlusion-graphic.cpp)
 add_dependencies(hello-occlusion-graphic hello-occlusion-shader hello-triangle-shaders)
 target_link_libraries(hello-occlusion-graphic Vulkan::Vulkan SDL2::SDL2)
