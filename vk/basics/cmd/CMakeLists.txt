@@ -61,6 +61,12 @@ target_link_libraries(hello-occlusion-graphic Vulkan::Vulkan SDL2::SDL2)
 target_compile_definitions(hello-occlusion-graphic PRIVATE
   OCCLUSION_VERT_SPV="${OCCLUSION_VERT_SPV}" TRIANGLE_FRAG_SPV="${TRIANGLE_FRAG_SPV}")
 
+add_executable(viewports viewports.cpp)
+add_dependencies(viewports hello-occlusion-shader hello-triangle-shaders)
+target_link_libraries(viewports Vulkan::Vulkan SDL2::SDL2)
+target_compile_definitions(viewports PRIVATE
+  OCCLUSION_VERT_SPV="${OCCLUSION_VERT_SPV}" TRIANGLE_FRAG_SPV="${TRIANGLE_FRAG_SPV}")
+
 add_executable(hello-occlusion_no_z hello-occlusion_no_z.cpp)
 add_dependencies(hello-occlusion_no_z hello-occlusion-shader hello-triangle-shaders)
 target_link_libraries(hello-occlusion_no_z Vulkan::Vulkan SDL2::SDL2)
