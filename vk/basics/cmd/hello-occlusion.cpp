@@ -203,6 +203,7 @@ int main() try {
         {{-.12f,.55f},{.02f,.10f},{.16f,-.40f},{.30f,.08f},{.48f,.55f}}
     };
     float zoom = 1.0f, panX = 0.0f, panY = 0.0f, angleX = 0.0f, angleY = 0.0f;
+    int occlusionStatus = 0;
     bool dragging = false;
     int lastX = 0, lastY = 0;
     auto project = [&](float x, float y, float z) {
@@ -228,26 +229,42 @@ int main() try {
         const int pixelX = static_cast<int>(std::floor(pointPixel[0]));
         const int pixelY = static_cast<int>(std::floor(pointPixel[1]));
         if (pixelX < 0 || pixelY < 0 || pixelX >= static_cast<int>(extent.width) || pixelY >= static_cast<int>(extent.height)) {
+#ifdef OCCLUSION_GRAPHIC
+            occlusionStatus = 0;
+#else
             std::cout << "V left endpoint projects outside the screen\n";
+#endif
             return;
         }
         const float sampleX = pixelX + 0.5f, sampleY = pixelY + 0.5f;
         const float denominator = (pb[1]-pc[1])*(pa[0]-pc[0]) + (pc[0]-pb[0])*(pa[1]-pc[1]);
         if (std::abs(denominator) < 1e-6f) {
+#ifdef OCCLUSION_GRAPHIC
+            occlusionStatus = 0;
+#else
             std::cout << "Triangle is edge-on at the projected V endpoint pixel\n";
+#endif
             return;
         }
         const float wa = ((pb[1]-pc[1])*(sampleX-pc[0]) + (pc[0]-pb[0])*(sampleY-pc[1])) / denominator;
         const float wb = ((pc[1]-pa[1])*(sampleX-pc[0]) + (pa[0]-pc[0])*(sampleY-pc[1])) / denominator;
         const float wc = 1.0f-wa-wb;
         if (wa < 0.0f || wb < 0.0f || wc < 0.0f) {
+#ifdef OCCLUSION_GRAPHIC
+            occlusionStatus = 0;
+#else
             std::cout << "V left endpoint pixel (" << pixelX << ", " << pixelY << ") is outside the projected triangle\n";
+#endif
             return;
         }
         const float triangleDepth = wa*a[2] + wb*b[2] + wc*c[2];
+#ifdef OCCLUSION_GRAPHIC
+        occlusionStatus = point[2] < triangleDepth ? 1 : -1;
+#else
         std::cout << "V left endpoint shares pixel (" << pixelX << ", " << pixelY << ") with the triangle and is "
                   << (point[2] < triangleDepth ? "in front of" : "behind")
                   << " it (depth " << point[2] << " vs " << triangleDepth << ")\n";
+#endif
     };
     auto zoomAt = [&](float nextZoom, float anchorX, float anchorY) {
         const float zoomRatio = nextZoom / zoom;
@@ -256,6 +273,9 @@ int main() try {
         zoom = nextZoom;
         reportOcclusion();
     };
+#ifdef OCCLUSION_GRAPHIC
+    reportOcclusion();
+#endif
     auto zoomAtMouse = [&](float nextZoom) {
         int mouseX, mouseY, windowWidth, windowHeight;
         SDL_GetMouseState(&mouseX, &mouseY);
@@ -363,6 +383,22 @@ int main() try {
         auto redp=rotate(-.48f,-.30f,-.05f), greenp=rotate(.44f,-.30f,-.05f), bluep=rotate(-.02f,.75f,-.05f);
         const Vertex red{redp[0],redp[1],redp[2],1,.12f,.12f,.9f}, green{greenp[0],greenp[1],greenp[2],.12f,1,.22f,.9f}, blue{bluep[0],bluep[1],bluep[2],.12f,.28f,1,.9f};
         vertices.push_back(red); vertices.push_back(green); vertices.push_back(blue);
+#ifdef OCCLUSION_GRAPHIC
+        const uint32_t statusVertexStart = static_cast<uint32_t>(vertices.size());
+        const auto trackedPoint = rotate(-.12f, .55f, .30f);
+        const float radius = (occlusionStatus < 0 ? 0.035f : 0.055f) / zoom;
+        const float circleR = occlusionStatus > 0 ? 0.12f : occlusionStatus < 0 ? 0.95f : 0.55f;
+        const float circleG = occlusionStatus > 0 ? 0.92f : occlusionStatus < 0 ? 0.12f : 0.57f;
+        const float circleB = occlusionStatus > 0 ? 0.22f : occlusionStatus < 0 ? 0.12f : 0.62f;
+        const float cxStatus = trackedPoint[0], cyStatus = trackedPoint[1];
+        for (int i = 0; i < 24; ++i) {
+            const float a0 = 6.28318530718f * i / 24.0f;
+            const float a1 = 6.28318530718f * (i + 1) / 24.0f;
+            vertices.push_back({cxStatus, cyStatus, 0.0f, circleR, circleG, circleB, 1.0f});
+            vertices.push_back({cxStatus + radius * std::cos(a0), cyStatus + radius * std::sin(a0), 0.0f, circleR, circleG, circleB, 1.0f});
+            vertices.push_back({cxStatus + radius * std::cos(a1), cyStatus + radius * std::sin(a1), 0.0f, circleR, circleG, circleB, 1.0f});
+        }
+#endif
         for (auto& v : vertices) { v.x = v.x * zoom + panX; v.y = v.y * zoom + panY; }
         if (vertices.size() > maxSplineVertices) throw std::runtime_error("Adaptive spline vertex capacity exceeded");
         std::memcpy(mapped, vertices.data(), vertices.size()*sizeof(Vertex));
@@ -383,6 +419,9 @@ int main() try {
         cmd.draw(letterVertexCount, 1, 0, 0); // Outline-only B, first and behind.
         cmd.bindPipeline(vk::PipelineBindPoint::eGraphics, trianglePipeline);
         cmd.draw(3, 1, letterVertexCount, 0); // Rotatable gradient-filled translucent triangle, in front.
+#ifdef OCCLUSION_GRAPHIC
+        cmd.draw(72, 1, statusVertexStart, 0);
+#endif
         cmd.endRenderPass(); cmd.end();
         vk::PipelineStageFlags waitStage = vk::PipelineStageFlagBits::eColorAttachmentOutput;
         queue.submit(vk::SubmitInfo(acquired, waitStage, cmd, rendered), fence);
